@@ -20,6 +20,31 @@ internal static class FreightTransit
             while(await row.ReadAsync(ct)) stops.Add(new {tripId=row.GetInt32(0),stop=row.GetInt32(1),name=row.GetString(2),departure=row.GetDateTime(3)});
             return Results.Ok(stops);
         }).WithMetadata(Audience.Freight);
+        app.MapGet("/api/fret/destination", async (int tripId, int stop, HttpContext ctx, CancellationToken ct) =>
+        {
+            await using var cmd = db.CreateCommand("""
+                SELECT p.reference, a.arrived_at, d.grams,
+                       CASE WHEN d.payment='dû' THEN d.xof ELSE 0 END
+                FROM freight_prereg p JOIN trip t ON t.id=p.trip_id
+                JOIN freight_load l USING(reference)
+                JOIN freight_deposit d USING(reference)
+                LEFT JOIN freight_arrival a USING(reference)
+                LEFT JOIN freight_handover h USING(reference)
+                WHERE p.trip_id=@trip AND p.destination=@stop AND serves_stop(@desk,p.trip_id,p.destination)
+                  AND t.departed_at IS NOT NULL AND h.reference IS NULL
+                ORDER BY a.arrived_at NULLS FIRST, l.loaded_at, p.reference
+                """);
+            DeskAccess.Bind(cmd, ctx);
+            cmd.Parameters.AddWithValue("trip", tripId);
+            cmd.Parameters.AddWithValue("stop", stop);
+            var items = new List<object>();
+            await using var row = await cmd.ExecuteReaderAsync(ct);
+            while (await row.ReadAsync(ct))
+                items.Add(new { reference=row.GetGuid(0), arrivedAt=row.IsDBNull(1) ? (DateTime?)null : row.GetDateTime(1),
+                    grams=row.GetInt32(2), due=row.GetInt64(3) });
+            return Results.Ok(items);
+        }).WithMetadata(Audience.Freight);
+
         app.MapGet("/api/fret/suivi/{reference}",async(string reference,bool? historique,CancellationToken ct)=>
         {
             var missing = Results.NotFound(new {detail="Référence de colis introuvable."});

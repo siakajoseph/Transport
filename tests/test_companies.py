@@ -293,12 +293,23 @@ class CompanyTests(unittest.TestCase):
         self.assertEqual(200,post(parcel+"/mouvements/charger",freight,**move)[0])
         self.assertEqual(403,post(base+"/depart",board,agent="agent")[0])
         self.assertEqual(404,post(base+"/depart",destination,agent="agent")[0])
+        register = f"/fret/destination?tripId={trip}&stop=2"
+        self.assertEqual((200, []), get(register, destination))
         manifest = post(base+"/depart",dispatch,agent="inconnu")[1]
         self.assertTrue(manifest["agent"].startswith("Fatou Départ ["))
         self.assertEqual(manifest,get(base+"/manifeste-officiel",dispatch)[1])
         self.assertEqual(403,get(base+"/manifeste-officiel",board)[0])
+        self.assertEqual((200, []), get(register, freight))
+        self.assertEqual(401, get(register, None)[0])
+        self.assertEqual(403, get(register, desk)[0])
+        expected = {"reference": ref, "arrivedAt": None, "grams": 1000, "due": 500}
+        self.assertEqual((200, [expected]), get(register, destination))
         self.assertEqual(404,post(parcel+"/mouvements/arriver",freight,**dict(move,stop=2))[0])
         self.assertEqual(200,post(parcel+"/mouvements/arriver",destination,**dict(move,stop=2))[0])
+        arrived = get(register, destination)[1]
+        self.assertEqual(1, len(arrived))
+        self.assertIsNotNone(arrived[0]["arrivedAt"])
+        self.assertEqual(expected, dict(arrived[0], arrivedAt=None))
         js("location.reload()")
         wait_for("document.querySelector('#messages strong')")
         code = js("return document.querySelector('#messages strong').textContent")
@@ -319,6 +330,7 @@ class CompanyTests(unittest.TestCase):
         js("document.getElementById('refresh').click()")
         wait_for("document.getElementById('status').textContent.includes('Aucun colis')")
         self.assertEqual(0,js("return document.querySelectorAll('#messages strong').length"))
+        self.assertEqual((200, []), get(register, destination))
         status, receipt_data = get(pickup_receipt, destination)
         self.assertEqual(200, status)
         self.assertEqual({"company", "destination", "reference", "recipient", "handedAt", "collected"}, set(receipt_data))

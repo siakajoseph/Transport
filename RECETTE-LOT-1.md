@@ -5,7 +5,7 @@
 | Parcours | Vérifié en intégration | Travaux ouverts |
 |---|---|---|
 | Guichet et caisse | Concurrence siège/tronçon, expiration, reprise espèces, clôture, bagages, embarquement et manifeste | Remises de fonds, remboursement supervisé, mode secours |
-| Fret | Devis, pré-enregistrement, dépôt mesuré, port payé et dû, chargement et arrivée par scan, contrôle du code au retrait, port dû en caisse de destination, plafonds de poids et de volume, manifeste fret figé au départ, suivi client par référence et réception du code sur un téléphone fictif | Qualification de l’étiquette QR sur imprimante, contrôle des marchandises, qualification terrain de la capacité attribuée au fret, transferts, envoi SMS réel, livraison à domicile et litiges |
+| Fret | Devis, pré-enregistrement, dépôt mesuré, port payé et dû, chargement et arrivée par scan, listes des colis attendus et disponibles au retrait par voyage et destination, contrôle du code au retrait, port dû en caisse de destination, plafonds de poids et de volume, manifeste fret figé au départ, suivi client par référence et réception du code sur un téléphone fictif | Qualification de l’étiquette QR sur imprimante, contrôle des marchandises, qualification terrain de la capacité attribuée au fret, transferts, envoi SMS réel, livraison à domicile et litiges |
 | Site passagers | Recherche par villes et date GMT, sélection du départ, du tronçon et du siège sur le site de compagnie, option invité sur le stock partagé avec le guichet, billet marchand de test | Opérateur réel, notifications, espace client |
 | Socle et éditeur | Départs programmés, routes, tarifs, séparation des bases compagnie, agents nominatifs, caisse et vente limitées au poste et aux arrêts autorisés, administration de compagnie avec TOTP | Administration centrale, extension du support, paramétrage, abonnements, exports, personnalisation des documents |
 | Exploitation | Construction API et MSI, suite automatisée sur PostgreSQL | Sauvegarde/restauration ciblée, charge, continuité, fiscalité pays, audit indépendant et qualification matérielle |
@@ -246,3 +246,13 @@ L’agent recherche un numéro complet et retrouve jusqu’aux 50 derniers bille
 | Option concurrente puis paiement | Si le guichet prend le siège affiché, le site recharge le stock et exige un nouveau choix. Le paiement marchand fictif délivre le billet du second siège au tarif du tronçon. | Même scénario, Abidjan → Bouaké, 6 000 FCFA |
 
 La grille représente les numéros du stock. La disposition physique propre à chaque véhicule et les commandes de plusieurs passagers restent ouvertes.
+
+### §9.4 — réception du voyage et suivi des retraits en agence
+
+| Étape | Critère vérifié dans tests/test_companies.py |
+|---|---|
+| Préparer la réception | Le colis chargé apparaît à destination après le départ effectif. Un agent de fret limité à l’origine ne le voit pas dans ce registre. La session est obligatoire en profil Company. |
+| Contrôler les arrivées | Après le scan, la même référence passe des attendus aux colis à retirer avec son horodatage et son port dû. Le registre exclut téléphone, identité et code de retrait. |
+| Suivre le port dû | Après la remise confirmée avec contrôle du code, de la pièce et de la caisse, le colis sort du registre. Le reçu et l’unique mouvement de 500 XOF restent consultables dans leurs parcours respectifs. |
+
+Le guichet affiche le nombre attendu, le nombre à retirer et le total du port dû des colis déjà arrivés, pour un voyage et un arrêt. L’agent peut actualiser la liste, qui est également relue après une arrivée ou une remise depuis le poste. Les frais de magasinage et le traitement des litiges restent ouverts.

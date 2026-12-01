@@ -19,6 +19,35 @@ public partial class MainWindow
         TransitStatus.Text="Sélectionner le voyage et l’arrêt physique de contrôle.";
     });
 
+    public record DestinationParcel(Guid Reference, DateTime? ArrivedAt, int Grams, long Due)
+    {
+        public string Description => $"{(ArrivedAt.HasValue ? "À retirer" : "Attendu")} · {Reference} · {Grams / 1000m:0.###} kg · Port dû : {Due:N0} FCFA";
+    }
+
+    private void DestinationStopChanged(object sender, SelectionChangedEventArgs e)
+    {
+        DestinationRows.ItemsSource = null;
+        DestinationSummary.Text = "";
+    }
+
+    private async Task RefreshDestination()
+    {
+        DestinationRows.ItemsSource = null;
+        DestinationSummary.Text = "";
+        if (TransitStop.SelectedItem is not FreightStop point)
+        {
+            DestinationSummary.Text = "Sélectionner le voyage et l’arrêt.";
+            return;
+        }
+        var parcels = await api.GetFromJsonAsync<DestinationParcel[]>(
+            $"api/fret/destination?tripId={point.TripId}&stop={point.Stop}") ?? [];
+        DestinationRows.ItemsSource = parcels;
+        var waiting = parcels.Where(p => p.ArrivedAt.HasValue).ToList();
+        DestinationSummary.Text = $"{parcels.Length - waiting.Count} attendu(s) · {waiting.Count} en attente de retrait · Port dû sur les colis à retirer : {waiting.Sum(p => p.Due):N0} FCFA.";
+    }
+
+    private async void ReadDestination(object sender, RoutedEventArgs e) => await Run(RefreshDestination);
+
     private async Task<ParcelState?> InspectParcel(Guid id)
     {
         TransitStatus.Text="";
@@ -48,6 +77,7 @@ public partial class MainWindow
         using var reply=await api.PostAsJsonAsync($"api/fret/dossiers/{id}/mouvements/{action}",new {point.TripId,point.Stop,agent=Agent});
         if(!reply.IsSuccessStatusCode){TransitStatus.Text=await ErrorText(reply);return;}
         await InspectParcel(id);
+        if (action == "arriver") await RefreshDestination();
     });
 
     private record HandoverReceipt(Guid Reference, string Company, string Destination, string Recipient,
@@ -87,5 +117,6 @@ public partial class MainWindow
         PickupCode.Clear();
         PickupDocument.Clear();
         await InspectParcel(id);
+        await RefreshDestination();
     });
 }
