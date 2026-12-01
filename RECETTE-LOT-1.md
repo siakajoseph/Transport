@@ -5,7 +5,7 @@
 | Parcours | Vérifié en intégration | Travaux ouverts |
 |---|---|---|
 | Guichet et caisse | Concurrence siège/tronçon, expiration, reprise espèces, clôture, bagages, embarquement et manifeste | Remises de fonds, remboursement supervisé, mode secours |
-| Fret | Devis, pré-enregistrement, dépôt mesuré, port payé et dû, chargement et arrivée par scan, listes des colis attendus et disponibles au retrait par voyage et destination, contrôle du code au retrait, port dû en caisse de destination, plafonds de poids et de volume, manifeste fret figé au départ, suivi client par référence et réception du code sur un téléphone fictif | Qualification de l’étiquette QR sur imprimante, contrôle des marchandises, qualification terrain de la capacité attribuée au fret, transferts, envoi SMS réel, livraison à domicile et litiges |
+| Fret | Devis, pré-enregistrement, dépôt mesuré, port payé et dû, chargement et arrivée par scan, listes des colis attendus et disponibles au retrait, magasinage et signalement à 30 jours, contrôle du code au retrait, port dû en caisse de destination, plafonds de poids et de volume, manifeste fret figé au départ, suivi client par référence et réception du code sur un téléphone fictif | Qualification de l’étiquette QR sur imprimante, contrôle des marchandises, qualification terrain de la capacité attribuée au fret, transferts, envoi SMS réel, livraison à domicile et litiges |
 | Site passagers | Recherche par villes et date GMT, sélection du départ, du tronçon et du siège sur le site de compagnie, option invité sur le stock partagé avec le guichet, billet marchand de test | Opérateur réel, notifications, espace client |
 | Socle et éditeur | Départs programmés, routes, tarifs, séparation des bases compagnie, agents nominatifs, caisse et vente limitées au poste et aux arrêts autorisés, administration de compagnie avec TOTP | Administration centrale, extension du support, paramétrage, abonnements, exports, personnalisation des documents |
 | Exploitation | Construction API et MSI, suite automatisée sur PostgreSQL | Sauvegarde/restauration ciblée, charge, continuité, fiscalité pays, audit indépendant et qualification matérielle |
@@ -255,4 +255,16 @@ La grille représente les numéros du stock. La disposition physique propre à c
 | Contrôler les arrivées | Après le scan, la même référence passe des attendus aux colis à retirer avec son horodatage et son port dû. Le registre exclut téléphone, identité et code de retrait. |
 | Suivre le port dû | Après la remise confirmée avec contrôle du code, de la pièce et de la caisse, le colis sort du registre. Le reçu et l’unique mouvement de 500 XOF restent consultables dans leurs parcours respectifs. |
 
-Le guichet affiche le nombre attendu, le nombre à retirer et le total du port dû des colis déjà arrivés, pour un voyage et un arrêt. L’agent peut actualiser la liste, qui est également relue après une arrivée ou une remise depuis le poste. Les frais de magasinage et le traitement des litiges restent ouverts.
+Le guichet affiche le nombre attendu, le nombre à retirer et le total du port dû des colis déjà arrivés, pour un voyage et un arrêt. L’agent peut actualiser la liste, qui est également relue après une arrivée ou une remise depuis le poste. Le traitement des litiges reste ouvert. Le magasinage est couvert dans la section suivante.
+
+### §9.4 — colis non retirés et magasinage
+
+Après migration 030, le tarif journalier en XOF est propre à la compagnie (`company.storage_daily_xof`, paramétrage SQL d’exploitation). Il est nul par défaut et figé à chaque arrivée. Les arrivées antérieures conservent la gratuité. Les sept premières périodes de 24 h sont gratuites. Chaque journée commencée ensuite est facturée. Au seuil de 30 jours le registre signale un retour à examiner. Le transfert et la remise à l’expéditeur restent ouverts.
+
+| Critère | Vérification intégrée |
+|---|---|
+| Calcul et ancienneté | À 168 heures exactement le magasinage est nul. Une seconde après il vaut une journée. Une arrivée fictive de 721 heures au tarif de 100 XOF représente 2 400 XOF de magasinage et déclenche le signalement. |
+| Retrait et caisse | Le montant prévu avant magasinage est refusé. Après accord sur 2 900 XOF, la remise ajoute 500 XOF de port et 2 400 XOF de magasinage à la caisse une seule fois, même sur reprise. |
+| Justificatifs | Le reçu distingue les frais et le total. Le CSV distingue le port et le magasinage. Le parcours inter-agences vérifie le reçu, les deux lignes et la clôture. |
+
+Preuve automatisée dans [le parcours fret inter-agences](tests/test_companies.py). Le taux de 100 XOF est exclusivement une donnée de test.

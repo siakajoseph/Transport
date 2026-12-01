@@ -8,8 +8,11 @@ COPY (
         SELECT 'fret_depot',reference,reference,deposited_at,'especes',xof,'XOF',session_id
         FROM freight_deposit WHERE payment='payé' AND xof>0
         UNION ALL
-        SELECT 'fret_retrait',reference,reference,handed_at,'especes',collected,'XOF',session_id
-        FROM freight_handover WHERE collected>0
+        SELECT 'fret_retrait',reference,reference,handed_at,'especes',collected-storage_xof,'XOF',session_id
+        FROM freight_handover WHERE collected>storage_xof
+        UNION ALL
+        SELECT 'fret_magasinage',reference,reference,handed_at,'especes',storage_xof,'XOF',session_id
+        FROM freight_handover WHERE storage_xof>0
         UNION ALL
         SELECT 'bagage',id,ticket,registered_at,'especes',fee,'XOF',session_id
         FROM bag WHERE registered_at IS NOT NULL AND fee>0

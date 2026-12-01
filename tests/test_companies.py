@@ -302,9 +302,10 @@ class CompanyTests(unittest.TestCase):
         self.assertEqual((200, []), get(register, freight))
         self.assertEqual(401, get(register, None)[0])
         self.assertEqual(403, get(register, desk)[0])
-        expected = {"reference": ref, "arrivedAt": None, "grams": 1000, "due": 500}
+        expected = {"reference": ref, "arrivedAt": None, "grams": 1000, "due": 500, "storage": 0, "returnReview": False}
         self.assertEqual((200, [expected]), get(register, destination))
         self.assertEqual(404,post(parcel+"/mouvements/arriver",freight,**dict(move,stop=2))[0])
+        psql(company,"UPDATE company SET storage_daily_xof=100")
         self.assertEqual(200,post(parcel+"/mouvements/arriver",destination,**dict(move,stop=2))[0])
         arrived = get(register, destination)[1]
         self.assertEqual(1, len(arrived))
@@ -325,7 +326,21 @@ class CompanyTests(unittest.TestCase):
         self.assertEqual(404,post(parcel+"/retrait",destination,**dict(proof,session=freight_shift))[0])
         pickup_receipt = parcel + "/recu-retrait"
         self.assertEqual(404, get(pickup_receipt, destination)[0])
+        psql(company,"UPDATE company SET storage_daily_xof=0")
+        stamp = arrived[0]["arrivedAt"]
+        self.assertEqual("0|100", psql(company, """SELECT storage_charge(now()-interval '168 hours',100,now()),
+            storage_charge(now()-interval '168 hours 1 second',100,now())"""))
+        psql(company,f"UPDATE freight_arrival SET arrived_at=now()-interval '721 hours' WHERE reference='{ref}'")
+        late = get(register,destination)[1][0]
+        self.assertTrue(late["returnReview"])
+        self.assertEqual(2400,late["storage"])
+        self.assertEqual(2900,get(parcel+"/etat",destination)[1]["due"])
+        self.assertEqual(409,post(parcel+"/retrait",destination,**proof)[0])
+        proof["amount"]=2900
         status, handover = post(parcel+"/retrait",destination,**proof)
+        self.assertEqual((status,handover),post(parcel+"/retrait",destination,**proof))
+        # Restore the arrival timestamp of the fictional parcel before checking its public timeline.
+        psql(company,f"UPDATE freight_arrival SET arrived_at='{stamp}' WHERE reference='{ref}'")
         self.assertEqual(200, status)
         js("document.getElementById('refresh').click()")
         wait_for("document.getElementById('status').textContent.includes('Aucun colis')")
@@ -333,15 +348,16 @@ class CompanyTests(unittest.TestCase):
         self.assertEqual((200, []), get(register, destination))
         status, receipt_data = get(pickup_receipt, destination)
         self.assertEqual(200, status)
-        self.assertEqual({"company", "destination", "reference", "recipient", "handedAt", "collected"}, set(receipt_data))
-        self.assertEqual((ref, "Destinataire", handover["handedAt"], 500),
+        self.assertEqual({"company", "destination", "reference", "recipient", "handedAt", "collected", "storage"}, set(receipt_data))
+        self.assertEqual((ref, "Destinataire", handover["handedAt"], 2900),
                          tuple(receipt_data[key] for key in ("reference","recipient","handedAt","collected")))
+        self.assertEqual(2400, receipt_data["storage"])
         self.assertEqual((200, receipt_data), get(pickup_receipt, destination))
         self.assertEqual(404, get(pickup_receipt, freight)[0])
         self.assertEqual(403, get(pickup_receipt, desk)[0])
         self.assertEqual(401, call(port, pickup_receipt)[0])
-        self.assertEqual(500,post(f"/caisse/{dest_shift}/cloture",destination,counted=500)[1]["expected"])
-        self.assertEqual([("fret_retrait","500",dest_shift)],[(r["nature"],r["montant"],r["caisse"])
+        self.assertEqual(2900,post(f"/caisse/{dest_shift}/cloture",destination,counted=2900)[1]["expected"])
+        self.assertEqual([("fret_magasinage","2400",dest_shift),("fret_retrait","500",dest_shift)],[(r["nature"],r["montant"],r["caisse"])
                          for r in movements(company) if r["reference"]==ref])
         path = "/fret/suivi/" + ref + "?historique=true"
         self.assertEqual(404, call(5182, path)[0])

@@ -24,7 +24,9 @@ internal static class FreightTransit
         {
             await using var cmd = db.CreateCommand("""
                 SELECT p.reference, a.arrived_at, d.grams,
-                       CASE WHEN d.payment='dû' THEN d.xof ELSE 0 END
+                       CASE WHEN d.payment='dû' THEN d.xof ELSE 0 END,
+                       coalesce(storage_charge(a.arrived_at,a.daily_xof,statement_timestamp()),0),
+                       coalesce(statement_timestamp()-a.arrived_at >= interval '720 hours',false)
                 FROM freight_prereg p JOIN trip t ON t.id=p.trip_id
                 JOIN freight_load l USING(reference)
                 JOIN freight_deposit d USING(reference)
@@ -41,7 +43,7 @@ internal static class FreightTransit
             await using var row = await cmd.ExecuteReaderAsync(ct);
             while (await row.ReadAsync(ct))
                 items.Add(new { reference=row.GetGuid(0), arrivedAt=row.IsDBNull(1) ? (DateTime?)null : row.GetDateTime(1),
-                    grams=row.GetInt32(2), due=row.GetInt64(3) });
+                    grams=row.GetInt32(2), due=row.GetInt64(3), storage=row.GetInt64(4), returnReview=row.GetBoolean(5) });
             return Results.Ok(items);
         }).WithMetadata(Audience.Freight);
 
@@ -73,15 +75,16 @@ internal static class FreightTransit
         }).RequireRateLimiting("suivi-colis").WithMetadata(Audience.Public);
         app.MapGet("/api/fret/dossiers/{id:guid}/etat",async(Guid id,HttpContext ctx,CancellationToken ct)=>{
             await using var cmd=db.CreateCommand("""
-                SELECT s.state,CASE WHEN d.payment='dû' AND h.reference IS NULL THEN d.xof ELSE 0 END,d.recipient_name
+                SELECT s.state,CASE WHEN d.payment='dû' AND h.reference IS NULL THEN d.xof ELSE 0 END,d.recipient_name,
+                       CASE WHEN h.reference IS NULL THEN coalesce(storage_charge(a.arrived_at,a.daily_xof,statement_timestamp()),0) ELSE 0 END
                 FROM freight_deposit d JOIN freight_tracking s USING(reference) JOIN freight_prereg p USING(reference)
-                LEFT JOIN freight_handover h USING(reference) WHERE d.reference=@id AND (serves_stop(@desk,p.trip_id,p.origin) OR serves_stop(@desk,p.trip_id,p.destination))
+                LEFT JOIN freight_arrival a USING(reference) LEFT JOIN freight_handover h USING(reference) WHERE d.reference=@id AND (serves_stop(@desk,p.trip_id,p.origin) OR serves_stop(@desk,p.trip_id,p.destination))
                 """);
             DeskAccess.Bind(cmd,ctx);
             cmd.Parameters.AddWithValue("id",id);
             await using var row=await cmd.ExecuteReaderAsync(ct);
             if(!await row.ReadAsync(ct)) return Results.NotFound(new {detail="Colis non déposé."});
-            return Results.Ok(new {state=row.GetString(0),due=row.GetInt64(1),recipient=row.GetString(2)});
+            return Results.Ok(new {state=row.GetString(0),due=row.GetInt64(1)+row.GetInt64(3),recipient=row.GetString(2),storage=row.GetInt64(3)});
         }).WithMetadata(Audience.Freight);
         app.MapPost("/api/fret/dossiers/{id:guid}/mouvements/{action}",async(Guid id,string action,Movement input,HttpContext ctx,CancellationToken ct)=>{
             if(action is not ("charger" or "arriver") || string.IsNullOrWhiteSpace(input.Agent) || input.Agent.Length>150)
@@ -98,7 +101,7 @@ internal static class FreightTransit
         app.MapGet("/api/fret/dossiers/{id:guid}/recu-retrait", async (Guid id, HttpContext ctx, CancellationToken ct) =>
         {
             await using var cmd = db.CreateCommand("""
-                SELECT c.name, s.name, d.recipient_name, h.handed_at, h.collected
+                SELECT c.name, s.name, d.recipient_name, h.handed_at, h.collected, h.storage_xof
                 FROM freight_handover h
                 JOIN freight_prereg p USING(reference)
                 JOIN freight_deposit d USING(reference)
@@ -111,7 +114,7 @@ internal static class FreightTransit
             await using var row = await cmd.ExecuteReaderAsync(ct);
             if (!await row.ReadAsync(ct)) return Results.NotFound(new { detail="Reçu de retrait introuvable à cette destination." });
             return Results.Ok(new { reference=id, company=row.GetString(0), destination=row.GetString(1),
-                recipient=row.GetString(2), handedAt=row.GetDateTime(3), collected=row.GetInt64(4) });
+                recipient=row.GetString(2), handedAt=row.GetDateTime(3), collected=row.GetInt64(4), storage=row.GetInt64(5) });
         }).WithMetadata(Audience.Freight);
 
         app.MapPost("/api/fret/dossiers/{id:guid}/retrait",async(Guid id,Pickup input,HttpContext ctx,CancellationToken ct)=>{

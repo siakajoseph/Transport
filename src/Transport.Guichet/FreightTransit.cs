@@ -11,7 +11,7 @@ public partial class MainWindow
     {
         public string Description=>$"Voyage {TripId} · {Departure.ToUniversalTime():dd/MM HH:mm} · {Name}";
     }
-    private record ParcelState(string State,long Due,string Recipient);
+    private record ParcelState(string State,long Due,string Recipient,long Storage);
 
     private async void FreightTransitOpened(object sender,RoutedEventArgs e)=>await Run(async ()=>{
         TransitStop.ItemsSource=await api.GetFromJsonAsync<FreightStop[]>("api/fret/arrets");
@@ -19,9 +19,9 @@ public partial class MainWindow
         TransitStatus.Text="Sélectionner le voyage et l’arrêt physique de contrôle.";
     });
 
-    public record DestinationParcel(Guid Reference, DateTime? ArrivedAt, int Grams, long Due)
+    public record DestinationParcel(Guid Reference, DateTime? ArrivedAt, int Grams, long Due, long Storage, bool ReturnReview)
     {
-        public string Description => $"{(ArrivedAt.HasValue ? "À retirer" : "Attendu")} · {Reference} · {Grams / 1000m:0.###} kg · Port dû : {Due:N0} FCFA";
+        public string Description => $"{(ArrivedAt.HasValue ? "À retirer" : "Attendu")} · {Reference} · {Grams / 1000m:0.###} kg · Port dû : {Due:N0} · Magasinage : {Storage:N0} FCFA{(ReturnReview ? " · Retour à examiner" : "")}";
     }
 
     private void DestinationStopChanged(object sender, SelectionChangedEventArgs e)
@@ -43,7 +43,7 @@ public partial class MainWindow
             $"api/fret/destination?tripId={point.TripId}&stop={point.Stop}") ?? [];
         DestinationRows.ItemsSource = parcels;
         var waiting = parcels.Where(p => p.ArrivedAt.HasValue).ToList();
-        DestinationSummary.Text = $"{parcels.Length - waiting.Count} attendu(s) · {waiting.Count} en attente de retrait · Port dû sur les colis à retirer : {waiting.Sum(p => p.Due):N0} FCFA.";
+        DestinationSummary.Text = $"{parcels.Length - waiting.Count} attendu(s) · {waiting.Count} en attente de retrait · Port dû sur les colis à retirer : {waiting.Sum(p => p.Due):N0} FCFA · Magasinage : {waiting.Sum(p => p.Storage):N0} FCFA.";
     }
 
     private async void ReadDestination(object sender, RoutedEventArgs e) => await Run(RefreshDestination);
@@ -54,7 +54,7 @@ public partial class MainWindow
         using var response=await api.GetAsync($"api/fret/dossiers/{id}/etat");
         if(!response.IsSuccessStatusCode){TransitStatus.Text=await ErrorText(response);return null;}
         var state=await response.Content.ReadFromJsonAsync<ParcelState>();
-        if(state is not null) TransitStatus.Text=$"{state.State} · Destinataire : {state.Recipient} · Reste dû : {state.Due:N0} FCFA.";
+        if(state is not null) TransitStatus.Text=$"{state.State} · Destinataire : {state.Recipient} · Total dû : {state.Due:N0} FCFA dont magasinage : {state.Storage:N0} FCFA.";
         return state;
     }
 
@@ -81,7 +81,7 @@ public partial class MainWindow
     });
 
     private record HandoverReceipt(Guid Reference, string Company, string Destination, string Recipient,
-        DateTime HandedAt, long Collected);
+        DateTime HandedAt, long Collected, long Storage);
 
     private async void PrintHandoverReceipt(object sender, RoutedEventArgs e) => await Run(async () =>
     {
@@ -97,7 +97,7 @@ public partial class MainWindow
         page.Blocks.Add(new Paragraph(new Bold(new Run(receipt.Company + " · Reçu de retrait"))));
         page.Blocks.Add(new Paragraph(new Run($"Colis {receipt.Reference}\nDestination : {receipt.Destination}\n" +
             $"Destinataire : {receipt.Recipient}\nRemis le {receipt.HandedAt.ToUniversalTime():dd/MM/yyyy HH:mm} UTC\n" +
-            $"Encaissé au retrait : {receipt.Collected:N0} FCFA")));
+            $"Port : {receipt.Collected-receipt.Storage:N0} FCFA · Magasinage : {receipt.Storage:N0} FCFA\nEncaissé au retrait : {receipt.Collected:N0} FCFA")));
         dialog.PrintDocument(((IDocumentPaginatorSource)page).DocumentPaginator, $"Retrait {receipt.Reference}");
     });
 
@@ -108,7 +108,7 @@ public partial class MainWindow
         if(state?.State!="En attente de retrait") return;
         await RefreshShift();
         if(shift is null){TransitStatus.Text="Ouvrir une caisse.";return;}
-        if(MessageBox.Show($"La pièce présentée correspond-elle à {state.Recipient} ? Confirmer {state.Due:N0} FCFA reçus et attendre la validation avant de remettre le colis.",
+        if(MessageBox.Show($"La pièce présentée correspond-elle à {state.Recipient} ? Confirmer {state.Due:N0} FCFA reçus, dont {state.Storage:N0} FCFA de magasinage, et attendre la validation avant de remettre le colis.",
             "Retrait en agence",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
         TransitStatus.Text="Confirmation en cours. En cas de coupure, consulter l’état avant de reprendre les espèces.";
         using var reply=await api.PostAsJsonAsync($"api/fret/dossiers/{id}/retrait",new {point.TripId,point.Stop,
