@@ -40,19 +40,21 @@ class GuestReservationTests(unittest.TestCase):
                 js("const radio=[...document.querySelectorAll('#places input')].find(el=>el.value===String(arguments[0]));radio.click()", number)
                 self.assertEqual(str(number), js("return document.querySelector('#seat').value"))
 
-            choose(23)
+            first, second = js("return [...document.querySelector('#seat').options]"
+                               ".map(o=>Number(o.value)).filter(n=>n<20).slice(0,2)")
+            choose(first)
             self.assertEqual(200, call(5182, "/options", desk, dict(
-                tripId=1, origin=0, destination=2, number=23, passenger="Guichet fictif"))[0])
+                tripId=1, origin=0, destination=2, number=first, passenger="Guichet fictif"))[0])
             js("document.querySelector('#passenger').value='Client fictif';document.querySelector('form').requestSubmit()")
             wait_for("document.querySelector('#seat').selectedIndex===-1 && "
-                     "[...document.querySelectorAll('#places input')].some(el=>el.value==='23' && el.disabled)")
-            choose(24)
+                     f"[...document.querySelectorAll('#places input')].some(el=>el.value==='{first}' && el.disabled)")
+            choose(second)
             js("document.querySelector('form').requestSubmit()")
             wait_for("!document.querySelector('#pay').hidden")
             js("document.querySelector('#pay').click()")
             wait_for("!document.querySelector('#proof').hidden")
             journey = js("return document.querySelector('#journey').textContent")
-            self.assertIn("Siège 24", journey)
+            self.assertIn(f"Siège {second}", journey)
             self.assertIn("6000 FCFA", journey)
 
     def test_countdown_and_expiry(self):

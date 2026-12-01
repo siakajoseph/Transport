@@ -242,7 +242,7 @@ L’agent recherche un numéro complet et retrouve jusqu’aux 50 derniers bille
 | Parcours | Critère de recette | Preuve automatisée |
 |---|---|---|
 | Recherche mobile | Les villes proposées proviennent des arrêts du départ. Une recherche partielle sans accent et une date GMT filtrent les tronçons. Une date sans départ empêche la réservation. | tests/test_reservations.py, test_filtered_seat_sale_after_counter_conflict |
-| Choix du siège | La grille numérotée distingue les places libres et indisponibles du tronçon et reste synchronisée avec la liste de sélection. | Même scénario, sélection des sièges 23 puis 24 |
+| Choix du siège | La grille numérotée distingue les places libres et indisponibles du tronçon et reste synchronisée avec la liste de sélection. | Même scénario, sélection successive de deux places initialement libres |
 | Option concurrente puis paiement | Si le guichet prend le siège affiché, le site recharge le stock et exige un nouveau choix. Le paiement marchand fictif délivre le billet du second siège au tarif du tronçon. | Même scénario, Abidjan → Bouaké, 6 000 FCFA |
 
 La grille représente les numéros du stock. La disposition physique propre à chaque véhicule et les commandes de plusieurs passagers restent ouvertes.
