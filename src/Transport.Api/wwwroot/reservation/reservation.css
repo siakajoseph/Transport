@@ -12,3 +12,9 @@ button:disabled { opacity: .55; }
   #proof { break-inside:avoid }
   #qr { width:40mm; height:40mm }
 }
+
+#inventory { margin: 0 0 1rem; border: 1px solid #a9beba; }
+#places { display: grid; grid-template-columns: repeat(auto-fit,minmax(3.2rem,1fr)); gap: .35rem; }
+#places label { display:flex; justify-content:center; align-items:center; margin:0; padding:.25rem; background:#e4f2ed; border-radius:.3rem; }
+#places label:has(:checked) { background:#155648; color:white; }
+#places label:has(:disabled) { background:#eee; color:#595959; text-decoration:line-through; }

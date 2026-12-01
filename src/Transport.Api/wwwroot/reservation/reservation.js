@@ -95,22 +95,78 @@ async function api(path, options) {
     return data;
 }
 
+const origin = document.querySelector('#origin');
+const destination = document.querySelector('#destination');
+const day = document.querySelector('#day');
+const places = document.querySelector('#places');
+const inventory = document.querySelector('#inventory');
+let requestSequence = 0;
+
+function normalize(value) {
+    return value.trim().normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+function filterRoutes() {
+    const previous = trip.value;
+    trip.replaceChildren();
+    routes.forEach((route, i) => {
+        const date = new Date(route.departure);
+        if (!normalize(route.originName).includes(normalize(origin.value)) ||
+            !normalize(route.destinationName).includes(normalize(destination.value)) ||
+            (day.value && date.toISOString().slice(0, 10) !== day.value)) return;
+        trip.add(new Option(route.label + ' · ' + date.toLocaleString('fr-FR', {timeZone:'UTC'}) +
+            ' GMT · ' + route.xof + ' FCFA', i));
+    });
+    if ([...trip.options].some(option => option.value === previous)) trip.value = previous;
+    return seats();
+}
+
+function drawPlaces(choices) {
+    places.replaceChildren();
+    for (const item of choices) {
+        const label = document.createElement('label');
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'place';
+        radio.value = item.number;
+        radio.disabled = !item.available;
+        radio.checked = item.available && radio.value === seat.value;
+        radio.setAttribute('aria-label', 'Siège ' + item.number + (item.available ? ' libre' : ' indisponible'));
+        radio.onchange = () => { seat.value = radio.value; };
+        label.append(radio, String(item.number));
+        places.append(label);
+    }
+    inventory.hidden = !choices.length;
+}
+seat.onchange = () => {
+    for (const radio of places.querySelectorAll('input')) radio.checked = radio.value === seat.value;
+};
+
 async function seats() {
-    const index = trip.value;
-    const route = routes[index];
+    const sequence = ++requestSequence;
+    const route = routes[trip.value];
     seat.replaceChildren();
+    drawPlaces([]);
     submit.disabled = true;
-    if (!route) return;
+    if (!route) {
+        statusText.textContent = 'Aucun départ pour cette recherche.';
+        return;
+    }
     try {
         const query = new URLSearchParams({tripId: route.tripId, origin: route.origin, destination: route.destination});
         const choices = await api('sieges?' + query);
-        if (index !== trip.value) return;
+        if (sequence !== requestSequence) return;
         for (const item of choices.filter(item => item.available))
             seat.add(new Option(item.number, item.number));
+        drawPlaces(choices);
         submit.disabled = !seat.length;
         statusText.textContent = seat.length ? '' : 'Ce trajet est complet.';
-    } catch (error) { statusText.textContent = error.message; }
+    } catch (error) {
+        if (sequence === requestSequence) statusText.textContent = error.message;
+    }
 }
+
+for (const field of [origin, destination, day]) field.oninput = filterRoutes;
 
 function showHold(order,number){
     statusText.textContent = order.company + ' · Siège ' + number + ' réservé jusqu’à ' +
@@ -139,12 +195,20 @@ form.onsubmit = async event => {
         showHold(order,fields.number);
     } catch (error) {
         for (const field of form.elements) field.disabled = false;
+        for (const radio of places.querySelectorAll('input'))
+            radio.disabled = ![...seat.options].some(option => option.value === radio.value);
         if (error.status === 403) form.hidden = true;
         if (error.status === 409) {
             lastRequest = undefined;
             await seats();
         }
-        statusText.textContent = error.message;
+        statusText.textContent = error.status === 409
+            ? error.message + ' Vérifiez la disponibilité et choisissez de nouveau votre siège.'
+            : error.message;
+        if (error.status === 409) {
+            seat.selectedIndex = -1;
+            seat.onchange();
+        }
     }
 };
 
@@ -182,9 +246,11 @@ form.onsubmit = async event => {
             return;
         }
         routes = await api('trajets');
-        routes.forEach((route, i) => trip.add(new Option(route.label + ' · ' +
-            new Date(route.departure).toLocaleString('fr') + ' · ' + route.xof + ' FCFA', i)));
-        if (routes.length) await seats();
-        else statusText.textContent = 'Aucun départ ouvert.';
+        for (const [id, key] of [['origins','originName'], ['destinations','destinationName']]) {
+            const list = document.getElementById(id);
+            for (const name of [...new Set(routes.map(route => route[key]))].sort())
+                list.append(new Option(name, name));
+        }
+        await filterRoutes();
     } catch (error) { statusText.textContent = error.message; }
 })();

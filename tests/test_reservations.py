@@ -20,6 +20,41 @@ class GuestReservationTests(unittest.TestCase):
                 SELECT count(*) FROM web_order w JOIN booking b ON b.id=w.booking_id
                 WHERE b.passenger='Mariam Démo' AND b.state='hold';"""))
 
+    def test_filtered_seat_sale_after_counter_conflict(self):
+        desk = enroll("transport-beta", 0, "Guichet de concurrence web")
+        with mobile_page(self, "http://127.0.0.1:5182/reservation/index.html") as (js, wait_for, _):
+            wait_for("!document.querySelector('form button').disabled")
+            def enter(field, value):
+                js("const el=document.getElementById(arguments[0]);el.value=arguments[1];"
+                   "el.dispatchEvent(new Event('input'))", field, value)
+
+            enter("origin", "abid")
+            enter("destination", "bouake")
+            enter("day", "2000-01-01")
+            wait_for("document.querySelector('#trip').length===0 && document.querySelector('form button').disabled")
+            departure = next(r["departure"][:10] for r in call(5182, "/trajets")[1] if r["tripId"] == 1)
+            enter("day", departure)
+            wait_for("!document.querySelector('form button').disabled")
+            self.assertIn("Abidjan → Bouaké", js("return document.querySelector('#trip').selectedOptions[0].text"))
+            def choose(number):
+                js("const radio=[...document.querySelectorAll('#places input')].find(el=>el.value===String(arguments[0]));radio.click()", number)
+                self.assertEqual(str(number), js("return document.querySelector('#seat').value"))
+
+            choose(23)
+            self.assertEqual(200, call(5182, "/options", desk, dict(
+                tripId=1, origin=0, destination=2, number=23, passenger="Guichet fictif"))[0])
+            js("document.querySelector('#passenger').value='Client fictif';document.querySelector('form').requestSubmit()")
+            wait_for("document.querySelector('#seat').selectedIndex===-1 && "
+                     "[...document.querySelectorAll('#places input')].some(el=>el.value==='23' && el.disabled)")
+            choose(24)
+            js("document.querySelector('form').requestSubmit()")
+            wait_for("!document.querySelector('#pay').hidden")
+            js("document.querySelector('#pay').click()")
+            wait_for("!document.querySelector('#proof').hidden")
+            journey = js("return document.querySelector('#journey').textContent")
+            self.assertIn("Siège 24", journey)
+            self.assertIn("6000 FCFA", journey)
+
     def test_countdown_and_expiry(self):
         # Shorten only this fictitious passenger's hold on the ephemeral CI database.
         company = "transport-beta"

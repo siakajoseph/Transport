@@ -4,9 +4,9 @@
 
 | Parcours | Vérifié en intégration | Travaux ouverts |
 |---|---|---|
-| Guichet et caisse | Concurrence siège/tronçon, expiration, reprise espèces, clôture, bagages, embarquement et manifeste | Duplicatas tracés, remises de fonds, remboursement supervisé, mode secours |
+| Guichet et caisse | Concurrence siège/tronçon, expiration, reprise espèces, clôture, bagages, embarquement et manifeste | Remises de fonds, remboursement supervisé, mode secours |
 | Fret | Devis, pré-enregistrement, dépôt mesuré, port payé et dû, chargement et arrivée par scan, contrôle du code au retrait, port dû en caisse de destination, plafonds de poids et de volume, manifeste fret figé au départ, suivi client par référence et réception du code sur un téléphone fictif | Qualification de l’étiquette QR sur imprimante, contrôle des marchandises, qualification terrain de la capacité attribuée au fret, transferts, envoi SMS réel, livraison à domicile et litiges |
-| Site passagers | Sélection du départ, du tronçon et du siège sur le site de compagnie, option invité sur le stock partagé avec le guichet, billet marchand de test | Opérateur réel, notifications, espace client |
+| Site passagers | Recherche par villes et date GMT, sélection du départ, du tronçon et du siège sur le site de compagnie, option invité sur le stock partagé avec le guichet, billet marchand de test | Opérateur réel, notifications, espace client |
 | Socle et éditeur | Départs programmés, routes, tarifs, séparation des bases compagnie, agents nominatifs, caisse et vente limitées au poste et aux arrêts autorisés, administration de compagnie avec TOTP | Administration centrale, extension du support, paramétrage, abonnements, exports, personnalisation des documents |
 | Exploitation | Construction API et MSI, suite automatisée sur PostgreSQL | Sauvegarde/restauration ciblée, charge, continuité, fiscalité pays, audit indépendant et qualification matérielle |
 
@@ -236,3 +236,13 @@ Le [test inter-agences](tests/test_companies.py) vérifie le refus d’une caiss
 Après migration 029, le poste Company accepte un numéro facultatif de 7 à 15 chiffres avec préfixe + facultatif. La saisie conserve les zéros initiaux et tolère espaces et tirets. La création de l’option et l’association du contact sont atomiques. Le numéro ne figure ni sur le billet imprimé ni dans les exports de vente.
 
 L’agent recherche un numéro complet et retrouve jusqu’aux 50 derniers billets espèces vendus par cet agent sur ce poste. Le résultat indique le passager, le trajet, le départ et le siège. L’agent vérifie le dossier et peut utiliser l’impression tracée existante. Les billets anciens sans téléphone restent accessibles par référence. La recherche pour l’ensemble d’une agence ou pour des acheteurs web reste ouverte. Le [parcours inter-agences](tests/test_companies.py) vérifie format invalide, option non réglée, absence de session et cloisonnement entre agents. Le [guichet MSI](tests/vente-windows.ps1) retrouve la référence vendue après ressaisie du numéro formaté.
+
+### §9.3 — de la recherche du départ au billet après concurrence au guichet
+
+| Parcours | Critère de recette | Preuve automatisée |
+|---|---|---|
+| Recherche mobile | Les villes proposées proviennent des arrêts du départ. Une recherche partielle sans accent et une date GMT filtrent les tronçons. Une date sans départ empêche la réservation. | tests/test_reservations.py, test_filtered_seat_sale_after_counter_conflict |
+| Choix du siège | La grille numérotée distingue les places libres et indisponibles du tronçon et reste synchronisée avec la liste de sélection. | Même scénario, sélection des sièges 23 puis 24 |
+| Option concurrente puis paiement | Si le guichet prend le siège affiché, le site recharge le stock et exige un nouveau choix. Le paiement marchand fictif délivre le billet du second siège au tarif du tronçon. | Même scénario, Abidjan → Bouaké, 6 000 FCFA |
+
+La grille représente les numéros du stock. La disposition physique propre à chaque véhicule et les commandes de plusieurs passagers restent ouvertes.

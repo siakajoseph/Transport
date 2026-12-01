@@ -78,8 +78,11 @@ await DeskAccess.Configure(app,database);
 app.MapGet("/api/trajets", async (HttpContext ctx,CancellationToken ct) =>
 {
     await using var cmd = database.CreateCommand("""
-        SELECT t.id, f.origin, f.destination, f.label, f.xof, t.departure
-        FROM fare f JOIN trip t ON f.trip_id=t.id WHERE t.departed_at IS NULL AND t.departure > clock_timestamp()
+        SELECT t.id, f.origin, f.destination, f.label, f.xof, t.departure, a.name, z.name
+        FROM fare f JOIN trip t ON f.trip_id=t.id
+        JOIN trip_stop a ON a.trip_id=t.id AND a.position=f.origin
+        JOIN trip_stop z ON z.trip_id=t.id AND z.position=f.destination
+        WHERE t.departed_at IS NULL AND t.departure > clock_timestamp()
           AND (@desk IS NULL OR EXISTS(SELECT FROM counter_desk d JOIN agency_origin o USING(agency_id)
               WHERE d.id=@desk AND o.template_id=coalesce(t.template_id,t.id) AND o.position=f.origin))
         ORDER BY t.departure, f.origin, f.destination
@@ -89,7 +92,7 @@ app.MapGet("/api/trajets", async (HttpContext ctx,CancellationToken ct) =>
     var items = new List<object>();
     while (await rows.ReadAsync(ct))
         items.Add(new { tripId=rows.GetInt32(0), origin=rows.GetInt32(1), destination=rows.GetInt32(2),
-            label=rows.GetString(3), xof=rows.GetInt32(4), departure=rows.GetDateTime(5) });
+            label=rows.GetString(3), xof=rows.GetInt32(4), departure=rows.GetDateTime(5), originName=rows.GetString(6), destinationName=rows.GetString(7) });
     return Results.Ok(items);
 }).WithMetadata(Audience.Public);
 

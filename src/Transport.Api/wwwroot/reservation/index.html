@@ -2,7 +2,11 @@
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Réserver un siège</title><link rel="stylesheet" href="reservation.css"><script src="reservation.js" defer></script></head>
 <body><main><h1>Réserver un siège</h1><form>
+<label>Ville de départ<input id="origin" list="origins" type="search"></label><datalist id="origins"></datalist>
+<label>Ville d’arrivée<input id="destination" list="destinations" type="search"></label><datalist id="destinations"></datalist>
+<label>Date de départ (GMT)<input id="day" type="date"></label>
 <label>Trajet et départ<select id="trip" required></select></label>
+<fieldset id="inventory" hidden><legend>Places par numéro</legend><div id="places"></div></fieldset>
 <label>Siège<select id="seat" required></select></label>
 <label>Nom du passager<input id="passenger" autocomplete="name" maxlength="100" required></label>
 <button disabled>Poser une option</button></form>
