@@ -72,6 +72,15 @@ class AdministrationTests(unittest.TestCase):
             replies=list(pool.map(lambda _:admin("session","POST",credentials),range(2)))
         self.assertEqual([200,401],sorted(x[0] for x in replies))
         token=next(body["token"] for status,body in replies if status==200)
+        current=admin("magasinage",token=token)[1]
+        change=dict(rate=current["rate"]+100,revision=current["revision"])
+        self.assertEqual(401,admin("magasinage","POST",change,token,port=5182)[0])
+        with ThreadPoolExecutor(2) as pool:
+            results=list(pool.map(lambda _:admin("magasinage","POST",change,token)[0],range(2)))
+        self.assertEqual([204,409],sorted(results))
+        updated=admin("magasinage",token=token)[1]
+        self.assertEqual(change["rate"],updated["rate"])
+        self.assertEqual(current["rate"],updated["events"][0]["previous"])
         self.assertEqual(401,admin("annuaire",token=token,port=5182)[0])
         self.assertEqual(401,http("http://127.0.0.1:5181/api/editeur/mandat",
                                   headers={"Authorization":"Bearer "+token})[0])
@@ -135,6 +144,10 @@ class AdministrationTests(unittest.TestCase):
             self.assertEqual(200,http(session+"/alert/accept","POST",{})[0])
             wait_for("document.getElementById('status').textContent==='Compte mis à jour.' && !document.getElementById('office').inert")
             self.assertEqual(401,call(5181,"/poste",(self.desk,key))[0])
+            js("document.getElementById('storage').open=true")
+            wait_for("document.getElementById('dailyRate').value!=='' && !document.getElementById('office').inert")
+            js("document.getElementById('dailyRate').value=275;document.getElementById('storageForm').requestSubmit()")
+            wait_for("document.getElementById('storageLog').textContent.includes('275 FCFA') && !document.getElementById('office').inert")
             js("document.getElementById('goods').open=true")
             wait_for("document.querySelector('#goodsList li') && !document.getElementById('office').inert")
             js("document.getElementById('goodsName').value='Textile fictif';document.getElementById('newGoods').requestSubmit()")

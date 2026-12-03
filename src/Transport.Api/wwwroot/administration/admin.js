@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const labels={vente:'Vente',fret:'Fret',embarquement:'Embarquement',depart:'Départ'};
+let storageRevision=null;
 let token='', expiry, generation=0, agencies=[], staff=[], selected=null, draft=null;
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
 const status=message=>{$('status').textContent=message;};
@@ -9,6 +10,7 @@ function reset(){
   token=''; generation++; clearTimeout(expiry); agencies=[]; staff=[]; selected=null; draft=null;
   $('staff').replaceChildren(); $('events').replaceChildren(); $('agency').replaceChildren(); $('company').textContent='';
   $('support').open=false; $('supportList').replaceChildren();
+  $('storage').open=false; $('storageLog').replaceChildren(); $('storageForm').reset(); storageRevision=null;
   $('goods').open=false; $('goodsList').replaceChildren(); $('newGoods').reset();
   $('refunds').open=false; $('refunds').hidden=true; $('cases').replaceChildren();
   $('edit').reset(); $('login').reset(); $('search').value=''; hideKey();
@@ -212,3 +214,25 @@ async function loadSupport(){
 }
 $('support').ontoggle=()=>{if($('support').open && token) perform(loadSupport);};
 $('loadSupport').onclick=()=>perform(loadSupport);
+
+async function loadStorage(){
+  const data=await api('magasinage');
+  $('dailyRate').value=data.rate;
+  storageRevision=data.revision;
+  $('storageLog').replaceChildren(...data.events.map(event=>{
+    const li=document.createElement('li');
+    li.textContent=new Date(event.at).toLocaleString('fr-FR',{timeZone:'UTC'})+' GMT · '+event.actor+' · '+event.previous+' → '+event.rate+' FCFA';
+    return li;
+  }));
+}
+$('storage').ontoggle=()=>{if($('storage').open && token) perform(loadStorage);};
+$('refreshStorage').onclick=()=>perform(loadStorage);
+$('storageForm').onsubmit=event=>{
+  event.preventDefault();
+  perform(async()=>{
+    if(storageRevision===null) return loadStorage();
+    await api('magasinage','POST',{rate:Number($('dailyRate').value),revision:storageRevision});
+    await loadStorage();
+    status('Tarif de magasinage enregistré.');
+  });
+};

@@ -268,3 +268,14 @@ Après migration 030, le tarif journalier en XOF est propre à la compagnie (`co
 | Justificatifs | Le reçu distingue les frais et le total. Le CSV distingue le port et le magasinage. Le parcours inter-agences vérifie le reçu, les deux lignes et la clôture. |
 
 Preuve automatisée dans [le parcours fret inter-agences](tests/test_companies.py). Le taux de 100 XOF est exclusivement une donnée de test.
+
+### §9.4 — tarif par compagnie et historique administrateur
+
+Après migration 031, le portail de la compagnie permet à un administrateur authentifié avec second facteur de lire et modifier le tarif journalier des prochaines arrivées. La valeur zéro maintient la gratuité. Les colis déjà arrivés conservent leur tarif. Le portail affiche les 50 derniers changements effectués depuis cette interface avec auteur, date GMT et montants avant et après.
+
+| Critère | Preuve |
+|---|---|
+| Enregistrement depuis le portail | Le test navigateur enregistre 275 FCFA fictifs et retrouve la modification à l’écran. |
+| Cloisonnement et concurrence | Le test API refuse le jeton d’une autre compagnie. Deux écritures de même révision produisent un succès et un conflit. |
+
+[Parcours de recette administrateur](tests/test_admin.py)

@@ -2,10 +2,48 @@ using Npgsql;
 
 internal static class AdminGoods
 {
+    internal record StorageRate(int? Rate,long? Revision);
     internal record Change(string Label,bool Permitted,long Revision);
 
     internal static void Map(RouteGroupBuilder group,NpgsqlDataSource db)
     {
+        group.MapGet("/magasinage",async(CancellationToken ct)=>{
+            await using var cmd=db.CreateCommand("""
+                SELECT c.storage_daily_xof,c.storage_revision,e.at,a.login,e.previous,e.rate
+                FROM company c LEFT JOIN storage_rate_event e ON true LEFT JOIN company_admin a ON a.id=e.actor
+                ORDER BY e.revision DESC LIMIT 50
+                """);
+            await using var rows=await cmd.ExecuteReaderAsync(ct);
+            await rows.ReadAsync(ct);
+            var rate=rows.GetInt32(0);
+            var revision=rows.GetInt64(1);
+            var events=new List<object>();
+            do {
+                if(!rows.IsDBNull(2)) events.Add(new {at=rows.GetDateTime(2),actor=rows.GetString(3),
+                    previous=rows.GetInt32(4),rate=rows.GetInt32(5)});
+            } while(await rows.ReadAsync(ct));
+            return Results.Ok(new {rate,revision,events});
+        });
+        group.MapPost("/magasinage",async(StorageRate input,HttpContext ctx,CancellationToken ct)=>{
+            if(input.Rate is null or <0 || input.Revision is null or <0) return Results.BadRequest();
+            await using var conn=await db.OpenConnectionAsync(ct);
+            await using var tx=await conn.BeginTransactionAsync(ct);
+            if(!await AdminAccess.SetActor(conn,tx,ctx,ct)) return Results.Unauthorized();
+            await using var cmd=new NpgsqlCommand("""
+                WITH old AS (SELECT storage_revision,storage_daily_xof FROM company
+                    WHERE storage_revision=@rev AND storage_daily_xof<>@rate FOR UPDATE),
+                changed AS (UPDATE company c SET storage_revision=c.storage_revision+1,storage_daily_xof=@rate
+                    FROM old WHERE c.storage_revision=old.storage_revision
+                    RETURNING c.storage_revision,old.storage_daily_xof)
+                INSERT INTO storage_rate_event(revision,actor,previous,rate)
+                SELECT storage_revision,current_setting('transport.admin_id')::uuid,storage_daily_xof,@rate FROM changed
+                """,conn,tx);
+            cmd.Parameters.AddWithValue("rate",input.Rate.Value);
+            cmd.Parameters.AddWithValue("rev",input.Revision.Value);
+            if(await cmd.ExecuteNonQueryAsync(ct)!=1) return Results.Conflict(new {detail="Tarif identique ou modifié. Actualiser le tarif."});
+            await tx.CommitAsync(ct);
+            return Results.NoContent();
+        });
         group.MapGet("/marchandises",async(CancellationToken ct)=>{
             await using var cmd=db.CreateCommand("SELECT label,permitted,revision FROM freight_goods ORDER BY label");
             await using var rows=await cmd.ExecuteReaderAsync(ct);
